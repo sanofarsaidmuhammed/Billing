@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wholesale Billing</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: sans-serif; margin: 0; background: #f2f4f7; color: #222; padding-bottom: 70px; }
+  header { background: #d32f2f; color: #fff; padding: 14px; font-size: 18px; font-weight: bold; }
+  section { display: none; padding: 12px; }
+  section.on { display: block; }
+  nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #fff; border-top: 1px solid #ccc; }
+  nav button { flex: 1; padding: 10px 0; border: 0; background: #fff; font-size: 11px; color: #666; }
+  nav button.on { color: #d32f2f; font-weight: bold; }
+  input, select, textarea { width: 100%; padding: 10px; margin: 4px 0 10px; font-size: 16px; border: 1px solid #bbb; border-radius: 6px; background: #fff; }
+  button.main { width: 100%; padding: 12px; background: #d32f2f; color: #fff; border: 0; border-radius: 6px; font-size: 16px; margin: 6px 0; }
+  button.grey { background: #607d8b; }
+  button.green { background: #2e7d32; }
+  .card { background: #fff; padding: 10px; border-radius: 8px; margin: 8px 0; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .row > * { flex: 1; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile { background: #fff; padding: 12px; border-radius: 8px; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+  .tile b { display: block; font-size: 18px; margin-top: 4px; }
+  .total { font-size: 18px; font-weight: bold; text-align: right; }
+  .small { font-size: 13px; color: #666; }
+  .warn { color: #c62828; font-weight: bold; }
+  .bar { background: #d32f2f; border-radius: 3px 3px 0 0; width: 100%; }
+  .chart { display: flex; align-items: flex-end; gap: 6px; height: 140px; padding-top: 10px; }
+  .chart div.col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; font-size: 10px; }
+  @media print {
+    header, nav, section { display: none !important; }
+    #printArea { display: block !important; }
+  }
+  #printArea { display: none; padding: 12px; }
+  #printArea table { width: 100%; border-collapse: collapse; }
+  #printArea td, #printArea th { border-bottom: 1px solid #ccc; padding: 4px; text-align: left; }
+</style>
+</head>
+<body>
+<header id="title">Home</header>
+
+<!-- HOME -->
+<section id="home" class="on">
+  <div class="tiles">
+    <div class="tile">Today's sale<b id="hToday">₹0</b></div>
+    <div class="tile">This month<b id="hMonth">₹0</b></div>
+    <div class="tile">To receive<b id="hRecv">₹0</b></div>
+    <div class="tile">Stock value<b id="hStock">₹0</b></div>
+  </div>
+  <div class="card">
+    <b>Sales - last 7 days</b>
+    <div class="chart" id="hChart"></div>
+  </div>
+  <div class="card">
+    <b>Low stock</b>
+    <div id="hLow"></div>
+  </div>
+  <button class="main" onclick="tab('sale')">+ New Sale</button>
+</section>
+
+<!-- SALE -->
+<section id="sale">
+  <label>Party</label>
+  <select id="sShop" onchange="saleRender()"></select>
+  <div class="small" id="sBalInfo"></div>
+
+  <div class="card">
+    <label>Add item</label>
+    <select id="sItem" onchange="saleFill()"></select>
+    <div class="small" id="sStockInfo"></div>
+    <div class="row">
+      <select id="sUnit"></select>
+      <input id="sQty" type="number" placeholder="Qty" inputmode="decimal">
+      <input id="sPrice" type="number" placeholder="Price" inputmode="decimal">
+    </div>
+    <button class="main" onclick="saleAdd()">Add to bill</button>
+  </div>
+
+  <div id="sLines"></div>
+
+  <label>Discount (₹)</label>
+  <input id="sDisc" type="number" value="0" inputmode="decimal" oninput="saleRender()">
+  <label><input type="checkbox" id="sGstOn" onchange="saleRender()" style="width:auto"> Include GST</label>
+  <div id="sGstBox" style="display:none">
+    <input id="sGstRate" type="number" value="5" placeholder="GST %" inputmode="decimal" oninput="saleRender()">
+  </div>
+  <div class="total" id="sTotals"></div>
+  <label>Amount received now</label>
+  <input id="sPaid" type="number" value="0" inputmode="decimal" oninput="saleRender()">
+  <div class="total" id="sNewBal"></div>
+  <button class="main" onclick="saleSave()">Save and Print</button>
+</section>
+
+<!-- ITEMS -->
+<section id="items">
+  <div class="card">
+    <input id="iName" placeholder="Item name">
+    <select id="iUnit"></select>
+    <div class="row">
+      <input id="iBuy" type="number" placeholder="Buy price" inputmode="decimal">
+      <input id="iPrice" type="number" placeholder="Sale price" inputmode="decimal">
+    </div>
+    <div class="row">
+      <input id="iStock" type="number" placeholder="Opening stock" inputmode="decimal">
+      <input id="iLow" type="number" placeholder="Low stock level" inputmode="decimal">
+    </div>
+    <button class="main" onclick="itemAdd()">Save item</button>
+  </div>
+  <div id="itemList"></div>
+</section>
+
+<!-- PURCHASE -->
+<section id="purchase">
+  <div class="card">
+    <label>Add stock</label>
+    <select id="pItem"></select>
+    <div class="row">
+      <input id="pQty" type="number" placeholder="Qty bought" inputmode="decimal">
+      <input id="pCost" type="number" placeholder="Buy price (optional)" inputmode="decimal">
+    </div>
+    <input id="pFrom" placeholder="Supplier (optional)">
+    <button class="main green" onclick="purchaseAdd()">Add to stock</button>
+  </div>
+  <b>Recent purchases</b>
+  <div id="pList"></div>
+</section>
+
+<!-- PARTIES -->
+<section id="parties">
+  <div class="card">
+    <input id="pName" placeholder="Party / shop name">
+    <input id="pPhone" placeholder="Phone (optional)" inputmode="tel">
+    <button class="main" onclick="partyAdd()">Save party</button>
+  </div>
+  <div id="partyList"></div>
+</section>
+
+<!-- EXPENSE -->
+<section id="expense">
+  <div class="card">
+    <input id="eName" placeholder="Expense (e.g. transport)">
+    <input id="eAmt" type="number" placeholder="Amount" inputmode="decimal">
+    <button class="main" onclick="expAdd()">Save expense</button>
+  </div>
+  <div id="eList"></div>
+</section>
+
+<!-- REPORTS -->
+<section id="reports">
+  <div class="card">
+    <label>From</label><input id="rFrom" type="date" onchange="reportRender()">
+    <label>To</label><input id="rTo" type="date" onchange="reportRender()">
+  </div>
+  <div class="card" id="rSummary"></div>
+  <div class="card"><b>Sale bills</b><div id="rBills"></div></div>
+  <div class="card"><b>Stock report</b><div id="rStock"></div></div>
+  <div class="card"><b>Party statement</b>
+    <select id="rParty" onchange="reportRender()"></select>
+    <div id="rStmt"></div>
+  </div>
+  <div class="card">
+    <b>Backup</b>
+    <p class="small">Tap Show backup, copy the text and save it somewhere safe, like WhatsApp to yourself.</p>
+    <button class="main grey" onclick="showBackup()">Show backup</button>
+    <textarea id="bText" rows="6" placeholder="Paste backup text here and tap Restore."></textarea>
+    <button class="main" onclick="restoreBackup()">Restore from text</button>
+  </div>
+</section>
+
+<div id="printArea"></div>
+
+<nav>
+  <button onclick="tab('home')" id="n-home" class="on">Home</button>
+  <button onclick="tab('sale')" id="n-sale">Sale</button>
+  <button onclick="tab('items')" id="n-items">Items</button>
+  <button onclick="tab('purchase')" id="n-purchase">Purchase</button>
+  <button onclick="tab('parties')" id="n-parties">Parties</button>
+  <button onclick="tab('expense')" id="n-expense">Expense</button>
+  <button onclick="tab('reports')" id="n-reports">Reports</button>
+</nav>
+
+<script>
+const UNITS = ["Piece", "Dozen", "Box", "Kg"];
+const NAMES = { home:"Home", sale:"New Sale", items:"Items & Stock", purchase:"Purchase", parties:"Parties", expense:"Expenses", reports:"Reports" };
+let db = JSON.parse(localStorage.getItem("vdb") ||
+  '{"items":[],"parties":[],"bills":[],"purchases":[],"expenses":[],"payments":[],"next":1}');
+let lines = [];
+
+const $ = id => document.getElementById(id);
+function save() { localStorage.setItem("vdb", JSON.stringify(db)); }
+function money(n) { return "₹" + (Math.round(n * 100) / 100).toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+function dayKey(d) { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth()+1).padStart(2,"0") + "-" + String(x.getDate()).padStart(2,"0"); }
+function today() { return dayKey(new Date()); }
+
+function tab(t) {
+  document.querySelectorAll("section").forEach(s => s.classList.remove("on"));
+  document.querySelectorAll("nav button").forEach(b => b.classList.remove("on"));
+  $(t).classList.add("on"); $("n-" + t).classList.add("on");
+  $("title").textContent = NAMES[t];
+  refresh();
+}
+
+function unitOpts() { return UNITS.map(u => `<option>${u}</option>`).join(""); }
+
+function refresh() {
+  $("iUnit").innerHTML = unitOpts();
+  $("sUnit").innerHTML = unitOpts();
+  const partyOpts = db.parties.map((p, i) => `<option value="${i}">${p.name}</option>`).join("");
+  const itemOpts = db.items.map((x, i) => `<option value="${i}">${x.name}</option>`).join("");
+  $("sShop").innerHTML = partyOpts;
+  $("sItem").innerHTML = itemOpts;
+  $("pItem").innerHTML = itemOpts;
+  $("rParty").innerHTML = partyOpts;
+  saleFill(); saleRender();
+  homeRender(); itemsRender(); purchaseRender(); partyRender(); expRender(); reportRender();
+}
+
+/* ---------- HOME ---------- */
+function homeRender() {
+  const t = today(), m = t.slice(0, 7);
+  const todaySale = db.bills.filter(b => dayKey(b.ts) === t).reduce((a, b) => a + b.total, 0);
+  const monthSale = db.bills.filter(b => dayKey(b.ts).slice(0, 7) === m).reduce((a, b) => a + b.total, 0);
+  const recv = db.parties.reduce((a, p) => a + p.balance, 0);
+  const stockVal = db.items.reduce((a, x) => a + x.stock * (x.buy || 0), 0);
+  $("hToday").textContent = money(todaySale);
+  $("hMonth").textContent = money(monthSale);
+  $("hRecv").textContent = money(recv);
+  $("hStock").textContent = money(stockVal);
+
+  const days = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(dayKey(d)); }
+  const vals = days.map(k => db.bills.filter(b => dayKey(b.ts) === k).reduce((a, b) => a + b.total, 0));
+  const max = Math.max(...vals, 1);
+  $("hChart").innerHTML = days.map((k, i) =>
+    `<div class="col"><span>${vals[i] ? Math.round(vals[i]) : ""}</span>
+     <div class="bar" style="height:${(vals[i] / max) * 100}px"></div>
+     <span>${k.slice(8)}</span></div>`).join("");
+
+  const low = db.items.filter(x => x.low > 0 && x.stock <= x.low);
+  $("hLow").innerHTML = low.length
+    ? low.map(x => `<div class="warn">${x.name}: ${x.stock} ${x.unit} left</div>`).join("")
+    : '<div class="small">Nothing is low.</div>';
+}
+
+/* ---------- ITEMS ---------- */
+function itemAdd() {
+  const name = $("iName").value.trim(), price = parseFloat($("iPrice").value);
+  if (!name || isNaN(price)) return alert("Enter item name and sale price");
+  db.items.push({ name, unit: $("iUnit").value, price, buy: parseFloat($("iBuy").value) || 0,
+    stock: parseFloat($("iStock").value) || 0, low: parseFloat($("iLow").value) || 0 });
+  save();
+  ["iName","iPrice","iBuy","iStock","iLow"].forEach(id => $(id).value = "");
+  refresh();
+}
+function itemDel(i) { if (confirm("Delete this item?")) { db.items.splice(i, 1); save(); refresh(); } }
+function itemsRender() {
+  $("itemList").innerHTML = db.items.map((x, i) =>
+    `<div class="card"><b>${x.name}</b><br>
+     Sale ${money(x.price)} / ${x.unit} | Buy ${money(x.buy)}<br>
+     Stock: <b class="${x.low > 0 && x.stock <= x.low ? "warn" : ""}">${x.stock} ${x.unit}</b>
+     <button class="main grey" onclick="itemDel(${i})">Delete</button></div>`).join("")
+     || '<p class="small">No items yet.</p>';
+}
+
+/* ---------- PARTIES ---------- */
+function partyAdd() {
+  const name = $("pName").value.trim();
+  if (!name) return alert("Enter party name");
+  db.parties.push({ name, phone: $("pPhone").value.trim(), balance: 0 });
+  save(); $("pName").value = ""; $("pPhone").value = ""; refresh();
+}
+function partyDel(i) { if (confirm("Delete this party?")) { db.parties.splice(i, 1); save(); refresh(); } }
+function partyReceive(i) {
+  const amt = parseFloat($("rec" + i).value);
+  if (isNaN(amt) || amt <= 0) return;
+  db.parties[i].balance -= amt;
+  db.payments.push({ party: db.parties[i].name, amt, ts: Date.now() });
+  save(); refresh();
+}
+function partyRender() {
+  $("partyList").innerHTML = db.parties.map((p, i) =>
+    `<div class="card"><b>${p.name}</b> ${p.phone || ""}<br>To receive: <b>${money(p.balance)}</b>
+     <div class="row"><input id="rec${i}" type="number" placeholder="Amount received" inputmode="decimal">
+     <button class="main green" onclick="partyReceive(${i})">Payment In</button></div>
+     <button class="main grey" onclick="partyDel(${i})">Delete</button></div>`).join("")
+     || '<p class="small">No parties yet.</p>';
+}
+
+/* ---------- SALE ---------- */
+function saleFill() {
+  const x = db.items[$("sItem").value];
+  if (x) { $("sPrice").value = x.price; $("sUnit").value = x.unit; $("sStockInfo").textContent = "In stock: " + x.stock + " " + x.unit; }
+  else $("sStockInfo").textContent = "";
+}
+function saleAdd() {
+  const x = db.items[$("sItem").value];
+  const qty = parseFloat($("sQty").value), price = parseFloat($("sPrice").value);
+  if (!x || isNaN(qty) || isNaN(price)) return alert("Choose item, enter qty and price");
+  lines.push({ idx: +$("sItem").value, name: x.name, unit: $("sUnit").value, qty, price, stockUnit: x.unit });
+  $("sQty").value = ""; saleRender();
+}
+function saleDelLine(i) { lines.splice(i, 1); saleRender(); }
+function saleCalc() {
+  const sub = lines.reduce((a, l) => a + l.qty * l.price, 0);
+  const disc = Math.min(parseFloat($("sDisc").value) || 0, sub);
+  const net = sub - disc;
+  const gst = $("sGstOn").checked ? net * (parseFloat($("sGstRate").value) || 0) / 100 : 0;
+  return { sub, disc, gst, total: net + gst };
+}
+function saleRender() {
+  $("sGstBox").style.display = $("sGstOn").checked ? "block" : "none";
+  const p = db.parties[$("sShop").value];
+  $("sBalInfo").textContent = p ? "Old balance: " + money(p.balance) : "Add a party first";
+  $("sLines").innerHTML = lines.map((l, i) =>
+    `<div class="card">${l.name}<br>${l.qty} ${l.unit} × ${money(l.price)} = <b>${money(l.qty * l.price)}</b>
+     <button class="main grey" onclick="saleDelLine(${i})">Remove</button></div>`).join("");
+  const c = saleCalc();
+  $("sTotals").innerHTML = "Subtotal: " + money(c.sub) +
+    (c.disc ? "<br>Discount: -" + money(c.disc) : "") +
+    ($("sGstOn").checked ? "<br>GST: " + money(c.gst) : "") + "<br>Total: " + money(c.total);
+  const paid = parseFloat($("sPaid").value) || 0;
+  $("sNewBal").textContent = p ? "New balance: " + money(p.balance + c.total - paid) : "";
+}
+function saleSave() {
+  const p = db.parties[$("sShop").value];
+  if (!p) return alert("Choose a party");
+  if (!lines.length) return alert("Add items first");
+  const c = saleCalc(), paid = parseFloat($("sPaid").value) || 0;
+  /* reduce stock: only when billed unit matches stock unit */
+  lines.forEach(l => {
+    const x = db.items[l.idx];
+    if (x && l.unit === x.unit) x.stock -= l.qty;
+  });
+  const bill = {
+    no: db.next++, ts: Date.now(), date: new Date().toLocaleString("en-IN"), party: p.name,
+    lines: lines.map(l => ({ name: l.name, unit: l.unit, qty: l.qty, price: l.price })),
+    sub: c.sub, disc: c.disc, gst: c.gst, gstRate: $("sGstOn").checked ? $("sGstRate").value : 0,
+    total: c.total, paid, oldBal: p.balance, newBal: p.balance + c.total - paid
+  };
+  p.balance = bill.newBal;
+  db.bills.push(bill); save();
+  lines = []; $("sPaid").value = 0; $("sDisc").value = 0; refresh();
+  printBill(bill.no);
+}
+function printBill(no) {
+  const b = db.bills.find(x => x.no === no);
+  $("printArea").innerHTML = `
+    <h2>Bill #${b.no}</h2><p>${b.party}<br>${b.date}</p>
+    <table><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr>
+    ${b.lines.map(l => `<tr><td>${l.name}</td><td>${l.qty} ${l.unit}</td><td>${l.price}</td><td>${money(l.qty * l.price)}</td></tr>`).join("")}
+    </table>
+    <p>Subtotal: ${money(b.sub)}<br>
+    ${b.disc ? "Discount: -" + money(b.disc) + "<br>" : ""}
+    ${b.gst ? "GST (" + b.gstRate + "%): " + money(b.gst) + "<br>" : ""}
+    <b>Total: ${money(b.total)}</b><br>
+    Old balance: ${money(b.oldBal)}<br>Received: ${money(b.paid)}<br>
+    <b>Balance due: ${money(b.newBal)}</b></p>`;
+  window.print();
+}
+
+/* ---------- PURCHASE ---------- */
+function purchaseAdd() {
+  const x = db.items[$("pItem").value];
+  const qty = parseFloat($("pQty").value);
+  if (!x || isNaN(qty) || qty <= 0) return alert("Choose item and enter qty");
+  x.stock += qty;
+  const cost = parseFloat($("pCost").value);
+  if (!isNaN(cost)) x.buy = cost;
+  db.purchases.push({ item: x.name, unit: x.unit, qty, cost: isNaN(cost) ? x.buy : cost, from: $("pFrom").value.trim(), ts: Date.now() });
+  save(); $("pQty").value = ""; $("pCost").value = ""; $("pFrom").value = ""; refresh();
+}
+function purchaseRender() {
+  $("pList").innerHTML = db.purchases.slice(-20).reverse().map(p =>
+    `<div class="card">${p.item}: +${p.qty} ${p.unit}<br>
+     <span class="small">${new Date(p.ts).toLocaleDateString("en-IN")} ${p.from ? "- " + p.from : ""}</span></div>`).join("")
+     || '<p class="small">No purchases yet.</p>';
+}
+
+/* ---------- EXPENSE ---------- */
+function expAdd() {
+  const name = $("eName").value.trim(), amt = parseFloat($("eAmt").value);
+  if (!name || isNaN(amt)) return alert("Enter expense and amount");
+  db.expenses.push({ name, amt, ts: Date.now() });
+  save(); $("eName").value = ""; $("eAmt").value = ""; refresh();
+}
+function expDel(i) { db.expenses.splice(i, 1); save(); refresh(); }
+function expRender() {
+  $("eList").innerHTML = db.expenses.map((e, i) => ({ e, i })).reverse().map(o =>
+    `<div class="card">${o.e.name}: <b>${money(o.e.amt)}</b><br>
+     <span class="small">${new Date(o.e.ts).toLocaleDateString("en-IN")}</span>
+     <button class="main grey" onclick="expDel(${o.i})">Delete</button></div>`).join("")
+     || '<p class="small">No expenses yet.</p>';
+}
+
+/* ---------- REPORTS ---------- */
+function reportRender() {
+  if (!$("rFrom").value) { const d = new Date(); d.setDate(1); $("rFrom").value = dayKey(d); }
+  if (!$("rTo").value) $("rTo").value = today();
+  const from = $("rFrom").value, to = $("rTo").value;
+  const inRange = ts => { const k = dayKey(ts); return k >= from && k <= to; };
+  const bills = db.bills.filter(b => inRange(b.ts));
+  const sale = bills.reduce((a, b) => a + b.total, 0);
+  const recd = bills.reduce((a, b) => a + b.paid, 0) + db.payments.filter(p => inRange(p.ts)).reduce((a, p) => a + p.amt, 0);
+  const exp = db.expenses.filter(e => inRange(e.ts)).reduce((a, e) => a + e.amt, 0);
+  /* cost of goods sold, using current buy price */
+  let cogs = 0;
+  bills.forEach(b => b.lines.forEach(l => {
+    const x = db.items.find(i => i.name === l.name);
+    if (x && x.unit === l.unit) cogs += l.qty * (x.buy || 0);
+  }));
+  const profit = sale - cogs - exp;
+  $("rSummary").innerHTML = `<b>Summary</b><br>
+    Sale: ${money(sale)}<br>Money received: ${money(recd)}<br>
+    Expenses: ${money(exp)}<br>
+    Estimated profit: <b>${money(profit)}</b>
+    <div class="small">Profit is sale minus buy price of items sold minus expenses. Items billed in a different unit than their stock unit are left out of the buy cost.</div>`;
+  $("rBills").innerHTML = bills.slice().reverse().map(b =>
+    `<div style="margin:8px 0">#${b.no} ${b.party} - ${money(b.total)}<br>
+     <span class="small">${b.date}</span>
+     <button class="main grey" onclick="printBill(${b.no})">Print / Share</button></div>`).join("")
+     || '<div class="small">No bills in this range.</div>';
+  $("rStock").innerHTML = db.items.map(x =>
+    `<div>${x.name}: ${x.stock} ${x.unit} (${money(x.stock * (x.buy || 0))})</div>`).join("")
+    || '<div class="small">No items.</div>';
+  const p = db.parties[$("rParty").value];
+  if (p) {
+    const ev = [];
+    db.bills.filter(b => b.party === p.name).forEach(b => {
+      ev.push({ ts: b.ts, txt: "Bill #" + b.no, amt: b.total });
+      if (b.paid) ev.push({ ts: b.ts, txt: "Paid on bill", amt: -b.paid });
+    });
+    db.payments.filter(x => x.party === p.name).forEach(x => ev.push({ ts: x.ts, txt: "Payment in", amt: -x.amt }));
+    ev.sort((a, b) => a.ts - b.ts);
+    $("rStmt").innerHTML = ev.map(e =>
+      `<div>${new Date(e.ts).toLocaleDateString("en-IN")} ${e.txt}: ${e.amt < 0 ? "-" : ""}${money(Math.abs(e.amt))}</div>`).join("")
+      + `<b>Balance: ${money(p.balance)}</b>`;
+  } else $("rStmt").innerHTML = '<div class="small">No party selected.</div>';
+}
+
+/* ---------- BACKUP ---------- */
+function showBackup() { $("bText").value = JSON.stringify(db); $("bText").select(); }
+function restoreBackup() {
+  try {
+    const d = JSON.parse($("bText").value);
+    if (!d.items || !d.parties || !d.bills) throw 0;
+    if (!confirm("This will replace all current data. Continue?")) return;
+    db = d; save(); refresh(); alert("Restored");
+  } catch (e) { alert("That backup text is not valid"); }
+}
+
+refresh();
+</script>
+</body>
+</html>

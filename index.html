@@ -29,6 +29,11 @@
   .bar { background: #d32f2f; border-radius: 3px 3px 0 0; width: 100%; }
   .chart { display: flex; align-items: flex-end; gap: 6px; height: 140px; padding-top: 10px; }
   .chart div.col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; font-size: 10px; }
+  .seg { display: flex; gap: 0; margin: 4px 0 10px; }
+  .seg button { flex: 1; padding: 12px; border: 1px solid #d32f2f; background: #fff; color: #d32f2f; font-size: 16px; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; }
+  .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .seg button.on { background: #d32f2f; color: #fff; }
   @media print {
     header, nav, section { display: none !important; }
     #printArea { display: block !important; }
@@ -62,6 +67,12 @@
 
 <!-- SALE -->
 <section id="sale">
+  <label>Price type</label>
+  <div class="seg">
+    <button id="ptW" class="on" onclick="setPT('W')">Wholesale</button>
+    <button id="ptR" onclick="setPT('R')">Retail</button>
+  </div>
+
   <label>Party</label>
   <select id="sShop" onchange="saleRender()"></select>
   <div class="small" id="sBalInfo"></div>
@@ -99,9 +110,10 @@
     <input id="iName" placeholder="Item name">
     <select id="iUnit"></select>
     <div class="row">
-      <input id="iBuy" type="number" placeholder="Buy price" inputmode="decimal">
-      <input id="iPrice" type="number" placeholder="Sale price" inputmode="decimal">
+      <input id="iWhole" type="number" placeholder="Wholesale price" inputmode="decimal">
+      <input id="iRetail" type="number" placeholder="Retail price" inputmode="decimal">
     </div>
+    <input id="iBuy" type="number" placeholder="Buy price" inputmode="decimal">
     <div class="row">
       <input id="iStock" type="number" placeholder="Opening stock" inputmode="decimal">
       <input id="iLow" type="number" placeholder="Low stock level" inputmode="decimal">
@@ -187,12 +199,20 @@ const NAMES = { home:"Home", sale:"New Sale", items:"Items & Stock", purchase:"P
 let db = JSON.parse(localStorage.getItem("vdb") ||
   '{"items":[],"parties":[],"bills":[],"purchases":[],"expenses":[],"payments":[],"next":1}');
 let lines = [];
+let priceType = "W";
 
 const $ = id => document.getElementById(id);
 function save() { localStorage.setItem("vdb", JSON.stringify(db)); }
 function money(n) { return "₹" + (Math.round(n * 100) / 100).toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
 function dayKey(d) { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth()+1).padStart(2,"0") + "-" + String(x.getDate()).padStart(2,"0"); }
 function today() { return dayKey(new Date()); }
+
+/* migrate old items that only had one price */
+db.items.forEach(x => {
+  if (x.whole === undefined) x.whole = x.price || 0;
+  if (x.retail === undefined) x.retail = x.price || 0;
+});
+save();
 
 function tab(t) {
   document.querySelectorAll("section").forEach(s => s.classList.remove("on"));
@@ -246,20 +266,33 @@ function homeRender() {
 
 /* ---------- ITEMS ---------- */
 function itemAdd() {
-  const name = $("iName").value.trim(), price = parseFloat($("iPrice").value);
-  if (!name || isNaN(price)) return alert("Enter item name and sale price");
-  db.items.push({ name, unit: $("iUnit").value, price, buy: parseFloat($("iBuy").value) || 0,
+  const name = $("iName").value.trim();
+  const whole = parseFloat($("iWhole").value), retail = parseFloat($("iRetail").value);
+  if (!name || isNaN(whole) || isNaN(retail)) return alert("Enter item name, wholesale price and retail price");
+  db.items.push({ name, unit: $("iUnit").value, whole, retail, buy: parseFloat($("iBuy").value) || 0,
     stock: parseFloat($("iStock").value) || 0, low: parseFloat($("iLow").value) || 0 });
   save();
-  ["iName","iPrice","iBuy","iStock","iLow"].forEach(id => $(id).value = "");
+  ["iName","iWhole","iRetail","iBuy","iStock","iLow"].forEach(id => $(id).value = "");
   refresh();
 }
 function itemDel(i) { if (confirm("Delete this item?")) { db.items.splice(i, 1); save(); refresh(); } }
+function itemPrices(i) {
+  const x = db.items[i];
+  const w = prompt("Wholesale price for " + x.name, x.whole);
+  if (w === null) return;
+  const r = prompt("Retail price for " + x.name, x.retail);
+  if (r === null) return;
+  if (isNaN(parseFloat(w)) || isNaN(parseFloat(r))) return alert("Enter numbers only");
+  x.whole = parseFloat(w); x.retail = parseFloat(r);
+  save(); refresh();
+}
 function itemsRender() {
   $("itemList").innerHTML = db.items.map((x, i) =>
-    `<div class="card"><b>${x.name}</b><br>
-     Sale ${money(x.price)} / ${x.unit} | Buy ${money(x.buy)}<br>
+    `<div class="card"><b>${x.name}</b> (${x.unit})<br>
+     Wholesale ${money(x.whole)} | Retail ${money(x.retail)}<br>
+     Buy ${money(x.buy)}<br>
      Stock: <b class="${x.low > 0 && x.stock <= x.low ? "warn" : ""}">${x.stock} ${x.unit}</b>
+     <button class="main green" onclick="itemPrices(${i})">Edit prices</button>
      <button class="main grey" onclick="itemDel(${i})">Delete</button></div>`).join("")
      || '<p class="small">No items yet.</p>';
 }
@@ -289,16 +322,25 @@ function partyRender() {
 }
 
 /* ---------- SALE ---------- */
+function setPT(t) {
+  priceType = t;
+  $("ptW").classList.toggle("on", t === "W");
+  $("ptR").classList.toggle("on", t === "R");
+  saleFill();
+}
 function saleFill() {
   const x = db.items[$("sItem").value];
-  if (x) { $("sPrice").value = x.price; $("sUnit").value = x.unit; $("sStockInfo").textContent = "In stock: " + x.stock + " " + x.unit; }
-  else $("sStockInfo").textContent = "";
+  if (x) {
+    $("sPrice").value = priceType === "W" ? x.whole : x.retail;
+    $("sUnit").value = x.unit;
+    $("sStockInfo").textContent = "In stock: " + x.stock + " " + x.unit;
+  } else $("sStockInfo").textContent = "";
 }
 function saleAdd() {
   const x = db.items[$("sItem").value];
   const qty = parseFloat($("sQty").value), price = parseFloat($("sPrice").value);
   if (!x || isNaN(qty) || isNaN(price)) return alert("Choose item, enter qty and price");
-  lines.push({ idx: +$("sItem").value, name: x.name, unit: $("sUnit").value, qty, price, stockUnit: x.unit });
+  lines.push({ idx: +$("sItem").value, name: x.name, unit: $("sUnit").value, qty, price });
   $("sQty").value = ""; saleRender();
 }
 function saleDelLine(i) { lines.splice(i, 1); saleRender(); }
@@ -328,13 +370,14 @@ function saleSave() {
   if (!p) return alert("Choose a party");
   if (!lines.length) return alert("Add items first");
   const c = saleCalc(), paid = parseFloat($("sPaid").value) || 0;
-  /* reduce stock: only when billed unit matches stock unit */
+  /* reduce stock only when billed unit matches stock unit */
   lines.forEach(l => {
     const x = db.items[l.idx];
     if (x && l.unit === x.unit) x.stock -= l.qty;
   });
   const bill = {
     no: db.next++, ts: Date.now(), date: new Date().toLocaleString("en-IN"), party: p.name,
+    type: priceType === "W" ? "Wholesale" : "Retail",
     lines: lines.map(l => ({ name: l.name, unit: l.unit, qty: l.qty, price: l.price })),
     sub: c.sub, disc: c.disc, gst: c.gst, gstRate: $("sGstOn").checked ? $("sGstRate").value : 0,
     total: c.total, paid, oldBal: p.balance, newBal: p.balance + c.total - paid
@@ -347,7 +390,7 @@ function saleSave() {
 function printBill(no) {
   const b = db.bills.find(x => x.no === no);
   $("printArea").innerHTML = `
-    <h2>Bill #${b.no}</h2><p>${b.party}<br>${b.date}</p>
+    <h2>Bill #${b.no}</h2><p>${b.party}<br>${b.date}${b.type ? "<br>" + b.type : ""}</p>
     <table><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr>
     ${b.lines.map(l => `<tr><td>${l.name}</td><td>${l.qty} ${l.unit}</td><td>${l.price}</td><td>${money(l.qty * l.price)}</td></tr>`).join("")}
     </table>
@@ -404,7 +447,6 @@ function reportRender() {
   const sale = bills.reduce((a, b) => a + b.total, 0);
   const recd = bills.reduce((a, b) => a + b.paid, 0) + db.payments.filter(p => inRange(p.ts)).reduce((a, p) => a + p.amt, 0);
   const exp = db.expenses.filter(e => inRange(e.ts)).reduce((a, e) => a + e.amt, 0);
-  /* cost of goods sold, using current buy price */
   let cogs = 0;
   bills.forEach(b => b.lines.forEach(l => {
     const x = db.items.find(i => i.name === l.name);
@@ -417,7 +459,7 @@ function reportRender() {
     Estimated profit: <b>${money(profit)}</b>
     <div class="small">Profit is sale minus buy price of items sold minus expenses. Items billed in a different unit than their stock unit are left out of the buy cost.</div>`;
   $("rBills").innerHTML = bills.slice().reverse().map(b =>
-    `<div style="margin:8px 0">#${b.no} ${b.party} - ${money(b.total)}<br>
+    `<div style="margin:8px 0">#${b.no} ${b.party} - ${money(b.total)}${b.type ? " (" + b.type + ")" : ""}<br>
      <span class="small">${b.date}</span>
      <button class="main grey" onclick="printBill(${b.no})">Print / Share</button></div>`).join("")
      || '<div class="small">No bills in this range.</div>';
@@ -446,6 +488,10 @@ function restoreBackup() {
     const d = JSON.parse($("bText").value);
     if (!d.items || !d.parties || !d.bills) throw 0;
     if (!confirm("This will replace all current data. Continue?")) return;
+    d.items.forEach(x => {
+      if (x.whole === undefined) x.whole = x.price || 0;
+      if (x.retail === undefined) x.retail = x.price || 0;
+    });
     db = d; save(); refresh(); alert("Restored");
   } catch (e) { alert("That backup text is not valid"); }
 }
